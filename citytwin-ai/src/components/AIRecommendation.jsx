@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import "../styles/aiRecommendation.css";
+import { getEmergencyData } from "../service/EmergencyService";
 
 function AIRecommendation() {
   const [traffic, setTraffic] = useState(null);
@@ -7,15 +8,7 @@ function AIRecommendation() {
 
   async function fetchTrafficData() {
     try {
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/emergency/`
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to fetch traffic data");
-      }
-
-      const data = await response.json();
+      const data = await getEmergencyData();
 
       if (data.traffic) {
         setTraffic(data.traffic);

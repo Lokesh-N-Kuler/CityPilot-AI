@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getFloodData } from "../service/FloodService";
 
 function FloodAlerts() {
   const [alerts, setAlerts] = useState([]);
@@ -10,15 +11,7 @@ function FloodAlerts() {
     try {
       setError(false);
 
-      const response = await fetch(
-        `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/flood/`
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to fetch flood data");
-      }
-
-      const data = await response.json();
+      const data = await getFloodData();
 
       const risk =
         data.riskLevel ||

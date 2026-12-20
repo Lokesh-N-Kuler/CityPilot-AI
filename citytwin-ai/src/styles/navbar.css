@@ -1,51 +1,71 @@
-.sidebar{
-
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    width: 100%;
-    max-width: 100px;
-    background-color: rgb(13, 13, 25);
-    padding:16px;
-    margin-top:40px ;
-    justify-content: left;
-    text-align: left;
-    border-radius: 10px;
-    height: 378px;
-    box-shadow: 0px 0px 5px white;
-
-
-   
+.navgation {
+  width: 100%;
+  min-width: 0;
 }
-.sidebar button{
-    width: 100%;
-    padding: 5px;
-    cursor: pointer;
-   
-    border: 2px solid rgba(0, 0, 0, 0.183);
-    background-color: rgb(13, 13, 25);
-    color: white;
-    border-radius:5px;
-    
-    display:flex;
-    flex-direction: column;
-    align-items:center;
-  
-    box-shadow:0px 0px 2px rgb(225, 26, 26);
-    transition:.2s;
-   
-}
-.sidebar button:hover{
-    /*background-color:#2563EB;
-    color:white;
-    scale:1.01;*/
-    background-color:whitesmoke ;
-    color:rgb(13, 13, 25);
 
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  background-color: rgb(13, 13, 25);
+  padding: 14px 12px;
+  margin: 0;
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: 10px;
+  height: 100%;
+  box-shadow: 0px 0px 5px white;
 }
-.sidebar button.active{
-    background:#f60136d4;
-    color:white;
-    box-shadow:0px 0px 2px rgb(252, 252, 252);
 
+.sidebar button {
+  width: 100%;
+  padding: 9px 8px;
+  cursor: pointer;
+  border: 2px solid rgba(0, 0, 0, 0.183);
+  background-color: rgb(13, 13, 25);
+  color: white;
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0px 0px 2px rgb(225, 26, 26);
+  transition: 0.2s;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.sidebar button:hover {
+  background-color: whitesmoke;
+  color: rgb(13, 13, 25);
+}
+
+.sidebar button.active {
+  background: #f60136d4;
+  color: white;
+  box-shadow: 0px 0px 2px rgb(252, 252, 252);
+}
+
+@media (max-width: 1120px) {
+  .sidebar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    height: auto;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .sidebar button {
+    width: auto;
+    flex: 1 1 105px;
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .sidebar button {
+    flex: 1 1 calc(50% - 8px);
+    font-size: 12px;
+  }
 }

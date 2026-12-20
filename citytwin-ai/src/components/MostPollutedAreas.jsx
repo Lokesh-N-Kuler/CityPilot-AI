@@ -107,7 +107,7 @@ function MostPollutedAreas() {
               <div className="area-aqi">
 
                 <strong>
-                  {area.aqi}
+                  {area.aqi ?? "N/A"}
                 </strong>
 
                 <span>

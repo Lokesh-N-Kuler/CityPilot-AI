@@ -1,50 +1,69 @@
-.vsidebar{
-
-    display: flex;
-    flex-direction: row;
-    gap: 7px;
-    width: 100%;
-    position: fixed;
-     z-index: 9999;
-    bottom: 0;
-    /*background-color: rgb(13, 13, 25);*/
-    padding:10px;
-    
-    margin-top:10px ;
-    justify-content: left;
-    text-align: left;
-    height: 30px;
-    background-color: rgb(30, 28, 28);
-    margin-left:-16px;
-    border: solid 2px whitesmoke;
+.vnavgation {
+  width: 100%;
 }
 
-.vsidebar button{
-    width: 100%;
-    padding: 5px;
-    cursor: pointer;
-    width: 100px;
-    border: 2px solid rgba(0, 0, 0, 0.183);
-    background-color: rgb(13, 13, 25);
-    color: white;
-    border-radius:5px;
-    margin-left: 15px;
-    align-items:center;
-    box-shadow:0px 0px 2px rgb(225, 26, 26);
-    transition:.2s;
-   
+.vsidebar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 100vw;
+  position: fixed;
+  z-index: 9999;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 8px 14px;
+  margin: 0;
+  justify-content: center;
+  min-height: 50px;
+  background-color: rgb(30, 28, 28);
+  border-top: solid 2px whitesmoke;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
-.vsidebar button:hover{
-    /*background-color:#2563EB;
-    color:white;
-    scale:1.01;*/
-    background-color:white ;
-    color:red;
 
+.vsidebar button {
+  flex: 0 0 auto;
+  min-width: 96px;
+  padding: 7px 12px;
+  cursor: pointer;
+  border: 2px solid rgba(0, 0, 0, 0.183);
+  background-color: rgb(13, 13, 25);
+  color: white;
+  border-radius: 5px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0px 0px 2px rgb(225, 26, 26);
+  transition: 0.2s;
+  font-size: 13px;
+  white-space: nowrap;
 }
-.vsidebar button.active{
-    background:#f60136fc;
-    color:white;
-    box-shadow:0px 0px 2px rgb(252, 252, 252);
 
+.vsidebar button:hover {
+  background-color: white;
+  color: red;
+}
+
+.vsidebar button.active {
+  background: #f60136fc;
+  color: white;
+  box-shadow: 0px 0px 2px rgb(252, 252, 252);
+}
+
+@media (max-width: 960px) {
+  .vsidebar {
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .vsidebar button {
+    min-width: auto;
+    padding: 7px 11px;
+    font-size: 12px;
+  }
 }

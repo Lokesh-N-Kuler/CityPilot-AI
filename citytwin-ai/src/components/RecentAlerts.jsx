@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import "../styles/recentAlerts.css";
+import { getEmergencyData } from "../service/EmergencyService";
 
 function RecentAlerts() {
   const [alerts, setAlerts] = useState([]);
@@ -10,13 +11,7 @@ function RecentAlerts() {
     try {
       setError(false);
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/emergency/`);
-
-      if (!response.ok) {
-        throw new Error("Failed to fetch emergency data");
-      }
-
-      const data = await response.json();
+      const data = await getEmergencyData();
 
       const incidents = Array.isArray(data.incidents) ? data.incidents : [];
 

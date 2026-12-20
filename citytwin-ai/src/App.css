@@ -1,8 +1,98 @@
-body{
-    background-color: rgba(13, 13, 25, 0.983);
-    font-family:Verdana, Geneva, Tahoma, sans-serif;
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
-html {
-    scroll-behavior:smooth;
 
+html {
+  scroll-behavior: smooth;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  background-color: rgba(13, 13, 25, 0.983);
+  color: white;
+  font-family: Verdana, Geneva, Tahoma, sans-serif;
+}
+
+.app-shell {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding-bottom: 68px;
+}
+
+/* Dashboard Top Workspace Grid */
+.mapnav {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 20px;
+  padding: 16px 30px 0;
+  align-items: stretch;
+}
+
+.mapnav > .container,
+.mapnav > hr {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+}
+
+.mapnav > hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+/* Dashboard Charts & AI Recommendation Row */
+.dashboard-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding: 20px 30px 0;
+  align-items: stretch;
+}
+
+@media (max-width: 1120px) {
+  .mapnav {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    padding: 16px 20px 0;
+  }
+
+  .mapnav > .navgation {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-charts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 20px 20px 0;
+  }
+
+  .dashboard-charts-grid > .ai-card {
+    grid-column: 1 / -1;
+    height: auto;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .mapnav {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 12px 15px 0;
+  }
+
+  .dashboard-charts-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 16px 15px 0;
+  }
+
+  .dashboard-charts-grid > .ai-card {
+    grid-column: auto;
+  }
 }

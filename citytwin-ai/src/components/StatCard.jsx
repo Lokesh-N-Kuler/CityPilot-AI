@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import "../styles/statcard.css";
+import { getEmergencyData } from "../service/EmergencyService";
+import { getFloodData } from "../service/FloodService";
+import { getAQIData } from "../service/AQIservice";
 
 import {
   FaCar,
@@ -19,47 +22,14 @@ function StatCard() {
   async function fetchData() {
     try {
       const [
-        emergencyResponse,
-        floodResponse,
-        pollutionResponse,
+        emergencyData,
+        floodData,
+        pollutionData,
       ] = await Promise.all([
-        fetch(
-          `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/emergency/`
-        ),
-        fetch(
-          `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/flood/`
-        ),
-        fetch(
-          `${import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"}/api/pollution/`
-        )
+        getEmergencyData(),
+        getFloodData(),
+        getAQIData(),
       ]);
-
-      if (!emergencyResponse.ok) {
-        throw new Error(
-          "Emergency API failed"
-        );
-      }
-
-      if (!floodResponse.ok) {
-        throw new Error(
-          "Flood API failed"
-        );
-      }
-
-      if (!pollutionResponse.ok) {
-        throw new Error(
-          "Pollution API failed"
-        );
-      }
-
-      const emergencyData =
-        await emergencyResponse.json();
-
-      const floodData =
-        await floodResponse.json();
-
-      const pollutionData =
-        await pollutionResponse.json();
 
       setTraffic(
         emergencyData.traffic || null
@@ -155,7 +125,8 @@ function StatCard() {
       flood.riskPercentage ??
       flood.riskPercent ??
       flood.percentage ??
-      flood.score;
+      flood.score ??
+      flood.risk_score;
 
     if (value === undefined || value === null) {
       return "Live risk data";

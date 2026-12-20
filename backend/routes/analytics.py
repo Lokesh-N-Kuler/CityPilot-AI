@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from datetime import datetime
@@ -7,7 +8,12 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import APIRouter
 
+from routes.emergency import get_emergency_data as fetch_emergency_route
+from routes.flood import get_flood_data as fetch_flood_route
+
 load_dotenv()
+
+_history_lock = asyncio.Lock()
 
 router = APIRouter(
     prefix="/api/analytics",
@@ -417,47 +423,17 @@ async def get_traffic_data():
 
 async def get_emergency_data():
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(
-                "http://127.0.0.1:8000/api/emergency/"
-            )
-
-            if response.status_code != 200:
-                return None
-
-            return response.json()
-
+        return await fetch_emergency_route()
     except Exception as error:
-        print(
-            "Analytics emergency error:",
-            error
-        )
-
+        print("Analytics emergency error:", error)
         return None
 
 
 async def get_flood_data():
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(
-                "http://127.0.0.1:8000/api/flood/"
-            )
-
-            if response.status_code != 200:
-                print(
-                    "Analytics flood status:",
-                    response.status_code
-                )
-                return None
-
-            return response.json()
-
+        return await fetch_flood_route()
     except Exception as error:
-        print(
-            "Analytics flood error:",
-            error
-        )
-
+        print("Analytics flood error:", error)
         return None
 
 
@@ -839,42 +815,35 @@ def create_insights(
 
 @router.get("/")
 async def analytics():
-    air_quality = await get_air_quality()
+    async def safe_air_quality():
+        try:
+            return await get_air_quality()
+        except Exception as error:
+            print("Analytics air quality error:", error)
+            return {}
 
-    pollutants = extract_pollutants(
-        air_quality
+    air_quality, traffic, emergency, flood_data = await asyncio.gather(
+        safe_air_quality(),
+        get_traffic_data(),
+        get_emergency_data(),
+        get_flood_data(),
     )
 
-    aqi_result = calculate_indian_aqi(
-        pollutants
-    )
+    pollutants = extract_pollutants(air_quality)
+    aqi_result = calculate_indian_aqi(pollutants)
 
-    traffic = await get_traffic_data()
+    flood_indicator = calculate_flood_indicator(flood_data)
+    emergency_indicator = calculate_emergency_indicator(emergency)
 
-    emergency = await get_emergency_data()
-
-    flood_data = await get_flood_data()
-
-    flood_indicator = calculate_flood_indicator(
-        flood_data
-    )
-
-    emergency_indicator = calculate_emergency_indicator(
-        emergency
-    )
-
-    history = load_history()
-
-    history = create_snapshot(
-        history,
-        traffic,
-        aqi_result,
-        emergency,
-    )
-
-    save_history(
-        history
-    )
+    async with _history_lock:
+        history = load_history()
+        history = create_snapshot(
+            history,
+            traffic,
+            aqi_result,
+            emergency,
+        )
+        save_history(history)
 
     traffic_efficiency = (
         calculate_traffic_efficiency(

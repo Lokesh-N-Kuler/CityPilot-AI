@@ -47,7 +47,7 @@ GEMINI_API_KEY = os.getenv(
 
 GEMINI_MODEL = os.getenv(
     "GEMINI_MODEL",
-    "gemini-3.8-flash"
+    "gemini-2.5-flash"
 )
 
 
@@ -78,6 +78,23 @@ def get_gemini_client():
     )
 
 
+from routes.traffic import get_traffic as get_traffic_route
+from routes.pollution import get_pollution as get_pollution_route
+from routes.flood import get_flood_data as get_flood_route
+from routes.emergency import get_emergency_data as get_emergency_route
+from routes.analytics import analytics as get_analytics_route
+from routes.weather import get_weather as get_weather_route
+
+ROUTE_HANDLERS = {
+    "/api/traffic/": get_traffic_route,
+    "/api/pollution/": get_pollution_route,
+    "/api/flood/": get_flood_route,
+    "/api/emergency/": get_emergency_route,
+    "/api/analytics/": get_analytics_route,
+    "/api/weather/": get_weather_route,
+}
+
+
 # ============================================================
 # SAFE API FETCH
 # ============================================================
@@ -86,6 +103,29 @@ async def fetch_json(
     client: httpx.AsyncClient,
     endpoint: str
 ) -> dict[str, Any]:
+    handler = ROUTE_HANDLERS.get(endpoint)
+    if handler is not None:
+        try:
+            data = await handler()
+            if isinstance(data, dict):
+                return data
+            return {
+                "available": False,
+                "error": "Invalid API response format"
+            }
+        except HTTPException as error:
+            print(f"CityTwin API {endpoint} returned {error.status_code}")
+            return {
+                "available": False,
+                "status_code": error.status_code,
+                "error": error.detail
+            }
+        except Exception as error:
+            print(f"Error fetching {endpoint}: {error}")
+            return {
+                "available": False,
+                "error": str(error)
+            }
 
     try:
 
@@ -215,6 +255,16 @@ def determine_endpoints(
         "bangalore"
     ]
 
+    weather_words = [
+        "weather",
+        "temperature",
+        "humidity",
+        "wind",
+        "climate",
+        "hot",
+        "cold"
+    ]
+
     if any(word in text for word in traffic_words):
 
         endpoints["traffic"] = "/api/traffic/"
@@ -230,6 +280,10 @@ def determine_endpoints(
     if any(word in text for word in emergency_words):
 
         endpoints["emergency"] = "/api/emergency/"
+
+    if any(word in text for word in weather_words):
+
+        endpoints["weather"] = "/api/weather/"
 
     # General questions get analytics.
     if (

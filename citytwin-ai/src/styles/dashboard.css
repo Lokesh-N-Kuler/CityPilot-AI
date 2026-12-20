@@ -1,52 +1,93 @@
-body{
-    background-color: #F5F7FA;
-    
-    color: white;
+.container {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 8px 4px;
 }
 
-.container{
-    display: flex;
+.left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 24px;
+  flex: 1;
+  min-width: 0;
+}
+
+.cp {
+  color: white;
+  margin: 0 0 4px 0;
+  font-size: 16px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.sc {
+  margin: 0;
+  color: rgb(253, 251, 251);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.center {
+  flex: 1;
+  min-width: 200px;
+  max-width: 400px;
+}
+
+.center input {
+  width: 100%;
+  height: 38px;
+  padding: 8px 15px;
+  border-radius: 20px;
+  background-color: rgba(0, 0, 0, 0.875);
+  color: #f5f7fa;
+  border: solid rgba(232, 20, 20, 0.721) 2px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.right h6 {
+  margin: 0;
+  color: rgb(253, 251, 251);
+  font-size: 13px;
+}
+
+.imgs {
+  height: 46px;
+  width: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+@media (max-width: 640px) {
+  .container {
+    gap: 12px;
+  }
+
+  .left {
+    width: 100%;
     justify-content: space-between;
-    align-items: center;
-    padding: 1px;
-}
+    gap: 12px;
+  }
 
-.left{
-    display: flex;
-    flex-direction: column;
+  .center {
+    order: 3;
+    min-width: 100%;
+    max-width: 100%;
+  }
 
+  .right {
+    margin-left: auto;
+  }
 }
-
-.center input{
-    width:100%;
-    height: 4px;
-    max-width: 400px;
-    padding: 10px 15px;
-    border-radius: 20px; 
-    background-color: rgba(0, 0, 0, 0.875);
-    color: #F5F7FA;
-    border: solid rgba(232, 20, 20, 0.721) 2px;
-}   
-.right{
-    
-    align-items: center;
-    gap: 10px;
-}
-.imgs{
-    height: 50px;
-    width: 50px;
-    border-radius: 50%;
-    
-}
-H6{
-    margin-top: 5px;
-    margin-bottom: 5px;
-    color: rgb(253, 251, 251);
-}
-H4{
-    color: white;
-    margin-bottom: 5px;
-    text-align: center;
-    margin-right: 100px;
-}
-

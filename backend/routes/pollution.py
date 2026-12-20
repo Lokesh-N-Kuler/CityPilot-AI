@@ -1,3 +1,5 @@
+import asyncio
+import time
 from fastapi import APIRouter, HTTPException
 import httpx
 
@@ -5,6 +7,11 @@ router = APIRouter(
     prefix="/api/pollution",
     tags=["Pollution"]
 )
+
+_POLLUTION_CACHE_TTL = 60.0
+_pollution_cache_data = None
+_pollution_cache_ts = 0.0
+_pollution_cache_lock = asyncio.Lock()
 
 AREAS = [
     {
@@ -132,185 +139,137 @@ async def fetch_air_quality(client):
 
 @router.get("/")
 async def get_pollution():
+    global _pollution_cache_data, _pollution_cache_ts
 
-    try:
+    now = time.monotonic()
+    if _pollution_cache_data is not None and (now - _pollution_cache_ts) < _POLLUTION_CACHE_TTL:
+        return _pollution_cache_data
 
-        async with httpx.AsyncClient(
-            timeout=20
-        ) as client:
+    async with _pollution_cache_lock:
+        now = time.monotonic()
+        if _pollution_cache_data is not None and (now - _pollution_cache_ts) < _POLLUTION_CACHE_TTL:
+            return _pollution_cache_data
 
-            data = await fetch_air_quality(client)
+        try:
+            async with httpx.AsyncClient(timeout=30) as client:
+                data = await fetch_air_quality(client)
 
-        # Open-Meteo returns a list when multiple
-        # coordinates are requested.
-        if not isinstance(data, list):
-            data = [data]
+            if not isinstance(data, list):
+                data = [data]
 
-        if not data:
-            raise HTTPException(
-                status_code=502,
-                detail="No air quality data received."
-            )
+            if not data:
+                raise HTTPException(
+                    status_code=502,
+                    detail="No air quality data received."
+                )
 
-        main_data = data[0]
+            main_data = data[0]
 
-        current = main_data.get("current", {})
-        hourly = main_data.get("hourly", {})
+            current = main_data.get("current", {})
+            hourly = main_data.get("hourly", {})
 
-        current_aqi = safe_number(
-            current.get("us_aqi")
-        )
+            current_aqi = safe_number(current.get("us_aqi"))
+            if current_aqi is not None:
+                current_aqi = int(round(current_aqi))
 
-        if current_aqi is not None:
-            current_aqi = int(round(current_aqi))
+            hourly_aqi = []
+            times = hourly.get("time", [])
+            values = hourly.get("us_aqi", [])
 
-        # -----------------------------
-        # Hourly AQI
-        # -----------------------------
+            for time_val, value in zip(times, values):
+                aqi = safe_number(value)
+                if aqi is not None:
+                    hourly_aqi.append({
+                        "time": time_val,
+                        "aqi": int(round(aqi))
+                    })
 
-        hourly_aqi = []
+            areas = []
+            for index, area in enumerate(AREAS, start=1):
+                if index >= len(data):
+                    areas.append({
+                        "name": area["name"],
+                        "aqi": None,
+                        "status": "No Data",
+                        "level": "no-data",
+                        "latitude": area["latitude"],
+                        "longitude": area["longitude"]
+                    })
+                    continue
 
-        times = hourly.get("time", [])
-        values = hourly.get("us_aqi", [])
+                area_current = data[index].get("current", {})
+                area_aqi = safe_number(area_current.get("us_aqi"))
+                if area_aqi is not None:
+                    area_aqi = int(round(area_aqi))
 
-        for time, value in zip(times, values):
-
-            aqi = safe_number(value)
-
-            if aqi is not None:
-                hourly_aqi.append({
-                    "time": time,
-                    "aqi": int(round(aqi))
-                })
-
-        # -----------------------------
-        # Area AQI
-        # -----------------------------
-
-        areas = []
-
-        for index, area in enumerate(AREAS, start=1):
-
-            if index >= len(data):
                 areas.append({
                     "name": area["name"],
-                    "aqi": None,
-                    "status": "No Data",
-                    "level": "no-data",
+                    "aqi": area_aqi,
+                    "status": get_aqi_status(area_aqi),
+                    "level": get_aqi_level(area_aqi),
                     "latitude": area["latitude"],
                     "longitude": area["longitude"]
                 })
-                continue
 
-            area_current = data[index].get(
-                "current",
-                {}
+            areas.sort(
+                key=lambda item: (
+                    item["aqi"] is not None,
+                    item["aqi"] or -1
+                ),
+                reverse=True
             )
 
-            area_aqi = safe_number(
-                area_current.get("us_aqi")
-            )
-
-            if area_aqi is not None:
-                area_aqi = int(round(area_aqi))
-
-            areas.append({
-                "name": area["name"],
-                "aqi": area_aqi,
-                "status": get_aqi_status(area_aqi),
-                "level": get_aqi_level(area_aqi),
-                "latitude": area["latitude"],
-                "longitude": area["longitude"]
-            })
-
-        # Highest AQI first.
-        areas.sort(
-            key=lambda item: (
-                item["aqi"] is not None,
-                item["aqi"] or -1
-            ),
-            reverse=True
-        )
-
-        return {
-            "location": "Bengaluru",
-
-            "aqi": current_aqi,
-
-            "status": get_aqi_status(
-                current_aqi
-            ),
-
-            "pollutants": {
-                "pm2_5": safe_number(
-                    current.get("pm2_5")
-                ),
-                "pm10": safe_number(
-                    current.get("pm10")
-                ),
-                "carbonMonoxide": safe_number(
-                    current.get("carbon_monoxide")
-                ),
-                "nitrogenDioxide": safe_number(
-                    current.get("nitrogen_dioxide")
-                ),
-                "sulphurDioxide": safe_number(
-                    current.get("sulphur_dioxide")
-                ),
-                "ozone": safe_number(
-                    current.get("ozone")
-                )
-            },
-
-            "hourly": hourly_aqi,
-
-            "areas": areas,
-
-            "updatedAt": current.get(
-                "time"
-            ),
-
-            "unit": {
-                "pm": "μg/m³",
-                "gas": "μg/m³"
+            payload = {
+                "location": "Bengaluru",
+                "aqi": current_aqi,
+                "status": get_aqi_status(current_aqi),
+                "pollutants": {
+                    "pm2_5": safe_number(current.get("pm2_5")),
+                    "pm10": safe_number(current.get("pm10")),
+                    "carbonMonoxide": safe_number(current.get("carbon_monoxide")),
+                    "nitrogenDioxide": safe_number(current.get("nitrogen_dioxide")),
+                    "sulphurDioxide": safe_number(current.get("sulphur_dioxide")),
+                    "ozone": safe_number(current.get("ozone"))
+                },
+                "hourly": hourly_aqi,
+                "areas": areas,
+                "updatedAt": current.get("time"),
+                "unit": {
+                    "pm": "μg/m³",
+                    "gas": "μg/m³"
+                }
             }
-        }
 
-    except httpx.HTTPStatusError as error:
+            _pollution_cache_data = payload
+            _pollution_cache_ts = time.monotonic()
+            return payload
 
-        print(
-            "Air quality HTTP error:",
-            error
-        )
-
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                "Air quality provider returned "
-                f"HTTP {error.response.status_code}"
+        except httpx.HTTPStatusError as error:
+            print("Air quality HTTP error:", error)
+            if _pollution_cache_data is not None:
+                return _pollution_cache_data
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Air quality provider returned "
+                    f"HTTP {error.response.status_code}"
+                )
             )
-        )
 
-    except httpx.RequestError as error:
+        except httpx.RequestError as error:
+            print("Air quality request error:", error)
+            if _pollution_cache_data is not None:
+                return _pollution_cache_data
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to connect to air quality provider."
+            )
 
-        print(
-            "Air quality request error:",
-            error
-        )
-
-        raise HTTPException(
-            status_code=502,
-            detail="Unable to connect to air quality provider."
-        )
-
-    except Exception as error:
-
-        print(
-            "Air quality unexpected error:",
-            error
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=f"Pollution service error: {error}"
-        )
+        except Exception as error:
+            print("Air quality unexpected error:", error)
+            if _pollution_cache_data is not None:
+                return _pollution_cache_data
+            raise HTTPException(
+                status_code=500,
+                detail=f"Pollution service error: {error}"
+            )

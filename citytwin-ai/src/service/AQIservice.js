@@ -1,22 +1,42 @@
 const API_URL =
   import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
-export async function getAQIData() {
-  const response = await fetch(
-    `${API_URL}/api/pollution/`
-  );
+let cachedAQIData = null;
+let lastAQIFetch = 0;
+let pendingAQIPromise = null;
 
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch pollution data: ${response.status}`
-    );
+const CACHE_DURATION = 60 * 1000;
+
+export async function getAQIData() {
+  const now = Date.now();
+
+  if (cachedAQIData && now - lastAQIFetch < CACHE_DURATION) {
+    return cachedAQIData;
   }
 
-  const data = await response.json();
+  if (pendingAQIPromise) {
+    return pendingAQIPromise;
+  }
 
-  console.log("POLLUTION DATA:", data);
+  pendingAQIPromise = (async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/pollution/`);
 
-  return data;
+      if (!response.ok) {
+        throw new Error(`Failed to fetch pollution data: ${response.status}`);
+      }
+
+      const data = await response.json();
+      console.log("POLLUTION DATA:", data);
+      cachedAQIData = data;
+      lastAQIFetch = Date.now();
+      return data;
+    } finally {
+      pendingAQIPromise = null;
+    }
+  })();
+
+  return pendingAQIPromise;
 }
 
 

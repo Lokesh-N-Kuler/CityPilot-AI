@@ -1,3 +1,5 @@
+import asyncio
+import time
 from fastapi import APIRouter, HTTPException
 import httpx
 from datetime import datetime
@@ -9,6 +11,11 @@ router = APIRouter(
 
 WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 FLOOD_URL = "https://flood-api.open-meteo.com/v1/flood"
+
+_FLOOD_CACHE_TTL = 60.0
+_flood_cache_data = None
+_flood_cache_ts = 0.0
+_flood_cache_lock = asyncio.Lock()
 
 MONITORING_POINTS = [
     {
@@ -215,337 +222,247 @@ def build_chart_data(weather_data, discharge_data):
     return chart_data
 
 
+async def _fetch_point(client, point):
+    try:
+        weather_data, flood_data = await asyncio.gather(
+            get_weather(client, point["latitude"], point["longitude"]),
+            get_discharge(client, point["latitude"], point["longitude"]),
+        )
+
+        weather_current = weather_data.get("current", {})
+        rainfall = float(weather_current.get("precipitation", 0) or 0)
+
+        daily = flood_data.get("daily", {})
+        discharge_values = daily.get("river_discharge", [])
+
+        valid_discharge = []
+        for value in discharge_values:
+            if value is not None:
+                try:
+                    number = float(value)
+                    if number >= 0:
+                        valid_discharge.append(number)
+                except (ValueError, TypeError):
+                    pass
+
+        current_discharge = valid_discharge[-1] if valid_discharge else None
+        historical_values = valid_discharge[:-7]
+        baseline = calculate_baseline(historical_values)
+
+        rain_score = rainfall_score(rainfall)
+        river_score = discharge_score(current_discharge, baseline)
+        combined_score = round((rain_score * 0.6) + (river_score * 0.4))
+        risk = risk_from_score(combined_score)
+
+        return (
+            {
+                "name": point["name"],
+                "latitude": point["latitude"],
+                "longitude": point["longitude"],
+                "rainfall": rainfall,
+                "river_discharge": current_discharge,
+                "baseline_discharge": baseline,
+                "rainfall_score": rain_score,
+                "river_score": river_score,
+                "risk_score": combined_score,
+                "risk_level": risk,
+                "color": risk_color(risk),
+            },
+            weather_data,
+            flood_data,
+        )
+    except Exception as error:
+        print(f"Flood monitoring error for {point['name']}: {error}")
+        return (
+            {
+                "name": point["name"],
+                "latitude": point["latitude"],
+                "longitude": point["longitude"],
+                "rainfall": None,
+                "river_discharge": None,
+                "baseline_discharge": None,
+                "rainfall_score": 0,
+                "river_score": 0,
+                "risk_score": 0,
+                "risk_level": "No Data",
+                "color": "#6b7280",
+            },
+            None,
+            None,
+        )
+
+
 @router.get("/")
 async def get_flood_data():
+    global _flood_cache_data, _flood_cache_ts
 
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
+    now = time.monotonic()
+    if _flood_cache_data is not None and (now - _flood_cache_ts) < _FLOOD_CACHE_TTL:
+        return _flood_cache_data
 
-            central_weather = await get_weather(
-                client,
-                12.9716,
-                77.5946
-            )
-            central_flood = await get_discharge(
-                client,
-                12.9716,
-                77.5946
-            )
+    async with _flood_cache_lock:
+        now = time.monotonic()
+        if _flood_cache_data is not None and (now - _flood_cache_ts) < _FLOOD_CACHE_TTL:
+            return _flood_cache_data
 
-            current = central_weather.get("current", {})
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                point_tasks = [
+                    _fetch_point(client, point) for point in MONITORING_POINTS
+                ]
+                point_outputs = await asyncio.gather(*point_tasks)
 
-            central_rainfall = float(
-                current.get("precipitation", 0) or 0
-            )
+                monitoring_results = [item[0] for item in point_outputs]
+                central_weather = point_outputs[0][1]
+                central_flood = point_outputs[0][2]
 
-            monitoring_results = []
-
-            for point in MONITORING_POINTS:
-
-                try:
-                    weather_data = await get_weather(
-                        client,
-                        point["latitude"],
-                        point["longitude"]
+                if central_weather is None or central_flood is None:
+                    central_weather, central_flood = await asyncio.gather(
+                        get_weather(client, 12.9716, 77.5946),
+                        get_discharge(client, 12.9716, 77.5946),
                     )
 
-                    flood_data = await get_discharge(
-                        client,
-                        point["latitude"],
-                        point["longitude"]
-                    )
+                current = central_weather.get("current", {})
+                central_rainfall = float(current.get("precipitation", 0) or 0)
 
-                    weather_current = weather_data.get(
-                        "current",
-                        {}
-                    )
-
-                    rainfall = float(
-                        weather_current.get(
-                            "precipitation",
-                            0
-                        ) or 0
-                    )
-
-                    daily = flood_data.get(
-                        "daily",
-                        {}
-                    )
-
-                    discharge_values = daily.get(
-                        "river_discharge",
-                        []
-                    )
-
-                    valid_discharge = []
-
-                    for value in discharge_values:
-                        if value is not None:
-                            try:
-                                number = float(value)
-
-                                if number >= 0:
-                                    valid_discharge.append(number)
-
-                            except (ValueError, TypeError):
-                                pass
-
-                    current_discharge = None
-
-                    if valid_discharge:
-                        current_discharge = valid_discharge[-1]
-
-                    historical_values = valid_discharge[:-7]
-
-                    baseline = calculate_baseline(
-                        historical_values
-                    )
-
-                    rain_score = rainfall_score(
-                        rainfall
-                    )
-
-                    river_score = discharge_score(
-                        current_discharge,
-                        baseline
-                    )
-
-                    combined_score = round(
-                        (rain_score * 0.6) +
-                        (river_score * 0.4)
-                    )
-
-                    risk = risk_from_score(
-                        combined_score
-                    )
-
-                    monitoring_results.append(
-                        {
-                            "name": point["name"],
-                            "latitude": point["latitude"],
-                            "longitude": point["longitude"],
-                            "rainfall": rainfall,
-                            "river_discharge": current_discharge,
-                            "baseline_discharge": baseline,
-                            "rainfall_score": rain_score,
-                            "river_score": river_score,
-                            "risk_score": combined_score,
-                            "risk_level": risk,
-                            "color": risk_color(risk)
-                        }
-                    )
-
-                except Exception as error:
-
-                    print(
-                        f"Flood monitoring error for "
-                        f"{point['name']}: {error}"
-                    )
-
-                    monitoring_results.append(
-                        {
-                            "name": point["name"],
-                            "latitude": point["latitude"],
-                            "longitude": point["longitude"],
-                            "rainfall": None,
-                            "river_discharge": None,
-                            "baseline_discharge": None,
-                            "rainfall_score": 0,
-                            "river_score": 0,
-                            "risk_score": 0,
-                            "risk_level": "No Data",
-                            "color": "#6b7280"
-                        }
-                    )
-
-            usable_points = [
-                point
-                for point in monitoring_results
-                if point["risk_level"] != "No Data"
-            ]
-
-            if usable_points:
-
-                highest_risk = max(
-                    usable_points,
-                    key=lambda item: item["risk_score"]
-                )
-
-                city_score = round(
-                    sum(
-                        point["risk_score"]
-                        for point in usable_points
-                    ) / len(usable_points)
-                )
-
-            else:
-
-                highest_risk = {
-                    "name": "Bengaluru",
-                    "risk_level": "No Data",
-                    "risk_score": 0,
-                    "rainfall": central_rainfall,
-                    "river_discharge": None
-                }
-
-                city_score = 0
-
-            city_risk = risk_from_score(
-                city_score
-            )
-
-            risk_areas = [
-                point
-                for point in monitoring_results
-                if point["risk_score"] >= 25
-            ]
-
-            alerts = []
-
-            for point in monitoring_results:
-
-                if point["risk_level"] == "High":
-
-                    alerts.append(
-                        {
-                            "type": "High Risk",
-                            "severity": "high",
-                            "area": point["name"],
-                            "message": (
-                                f"High flood-risk conditions "
-                                f"detected around {point['name']}."
-                            ),
-                            "risk_score": point["risk_score"]
-                        }
-                    )
-
-                elif point["risk_level"] == "Moderate":
-
-                    alerts.append(
-                        {
-                            "type": "Flood Watch",
-                            "severity": "moderate",
-                            "area": point["name"],
-                            "message": (
-                                f"Moderate flood-risk conditions "
-                                f"detected around {point['name']}."
-                            ),
-                            "risk_score": point["risk_score"]
-                        }
-                    )
-
-            prediction = {
-                "area": highest_risk["name"],
-                "risk_level": highest_risk["risk_level"],
-                "risk_score": highest_risk["risk_score"],
-                "rainfall": highest_risk.get("rainfall"),
-                "river_discharge": highest_risk.get(
-                    "river_discharge"
-                ),
-                "message": (
-                    f"{highest_risk['name']} currently has "
-                    f"the highest modelled flood-risk score "
-                    f"among the monitored locations."
-                )
-            }
-
-            central_discharge = None
-
-            central_point = next(
-                (
+                usable_points = [
                     point
                     for point in monitoring_results
-                    if point["name"] == "Bengaluru Central"
-                ),
-                None
-            )
+                    if point["risk_level"] != "No Data"
+                ]
 
-            if central_point:
-                central_discharge = central_point.get(
-                    "river_discharge"
+                if usable_points:
+                    highest_risk = max(
+                        usable_points,
+                        key=lambda item: item["risk_score"]
+                    )
+                    city_score = round(
+                        sum(
+                            point["risk_score"]
+                            for point in usable_points
+                        ) / len(usable_points)
+                    )
+                else:
+                    highest_risk = {
+                        "name": "Bengaluru",
+                        "risk_level": "No Data",
+                        "risk_score": 0,
+                        "rainfall": central_rainfall,
+                        "river_discharge": None
+                    }
+                    city_score = 0
+
+                city_risk = risk_from_score(city_score)
+
+                risk_areas = [
+                    point
+                    for point in monitoring_results
+                    if point["risk_score"] >= 25
+                ]
+
+                alerts = []
+                for point in monitoring_results:
+                    if point["risk_level"] == "High":
+                        alerts.append(
+                            {
+                                "type": "High Risk",
+                                "severity": "high",
+                                "area": point["name"],
+                                "message": (
+                                    f"High flood-risk conditions "
+                                    f"detected around {point['name']}."
+                                ),
+                                "risk_score": point["risk_score"]
+                            }
+                        )
+                    elif point["risk_level"] == "Moderate":
+                        alerts.append(
+                            {
+                                "type": "Flood Watch",
+                                "severity": "moderate",
+                                "area": point["name"],
+                                "message": (
+                                    f"Moderate flood-risk conditions "
+                                    f"detected around {point['name']}."
+                                ),
+                                "risk_score": point["risk_score"]
+                            }
+                        )
+
+                prediction = {
+                    "area": highest_risk["name"],
+                    "risk_level": highest_risk["risk_level"],
+                    "risk_score": highest_risk["risk_score"],
+                    "rainfall": highest_risk.get("rainfall"),
+                    "river_discharge": highest_risk.get("river_discharge"),
+                    "message": (
+                        f"{highest_risk['name']} currently has "
+                        f"the highest modelled flood-risk score "
+                        f"among the monitored locations."
+                    )
+                }
+
+                central_discharge = None
+                central_point = next(
+                    (
+                        point
+                        for point in monitoring_results
+                        if point["name"] == "Bengaluru Central"
+                    ),
+                    None
                 )
+                if central_point:
+                    central_discharge = central_point.get("river_discharge")
 
-            chart_data = build_chart_data(
-                central_weather,
-                central_flood
-            )
+                chart_data = build_chart_data(central_weather, central_flood)
 
-            return {
-                "location": "Bengaluru",
+                payload = {
+                    "location": "Bengaluru",
+                    "risk_level": city_risk,
+                    "riskLevel": city_risk,
+                    "risk_score": city_score,
+                    "affected_areas": len(risk_areas),
+                    "rainfall": central_rainfall,
+                    "river_discharge": central_discharge,
+                    "water_level": None,
+                    "water_level_source": None,
+                    "risk_areas": risk_areas,
+                    "map_locations": monitoring_results,
+                    "monitoring_points": monitoring_results,
+                    "chart_data": chart_data,
+                    "alerts": alerts,
+                    "prediction": prediction,
+                    "data_sources": {
+                        "weather": "Open-Meteo Weather API",
+                        "river_discharge": "GloFAS v4 via Open-Meteo Flood API"
+                    },
+                    "updatedAt": current.get("time", datetime.now().isoformat())
+                }
 
-                "risk_level": city_risk,
-                "riskLevel": city_risk,
+                _flood_cache_data = payload
+                _flood_cache_ts = time.monotonic()
+                return payload
 
-                "risk_score": city_score,
-
-                "affected_areas": len(risk_areas),
-
-                "rainfall": central_rainfall,
-
-                "river_discharge": central_discharge,
-
-                "water_level": None,
-
-                "water_level_source": None,
-
-                "risk_areas": risk_areas,
-
-                "map_locations": monitoring_results,
-
-                "monitoring_points": monitoring_results,
-
-                "chart_data": chart_data,
-
-                "alerts": alerts,
-
-                "prediction": prediction,
-
-                "data_sources": {
-                    "weather": "Open-Meteo Weather API",
-                    "river_discharge": "GloFAS v4 via Open-Meteo Flood API"
-                },
-
-                "updatedAt": current.get(
-                    "time",
-                    datetime.now().isoformat()
+        except httpx.HTTPStatusError as error:
+            print("Flood API HTTP error:", error)
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Flood data provider returned "
+                    f"HTTP {error.response.status_code}"
                 )
-            }
-
-    except httpx.HTTPStatusError as error:
-
-        print(
-            "Flood API HTTP error:",
-            error
-        )
-
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                "Flood data provider returned "
-                f"HTTP {error.response.status_code}"
             )
-        )
 
-    except httpx.RequestError as error:
+        except httpx.RequestError as error:
+            print("Flood API request error:", error)
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to connect to flood data provider."
+            )
 
-        print(
-            "Flood API request error:",
-            error
-        )
-
-        raise HTTPException(
-            status_code=502,
-            detail="Unable to connect to flood data provider."
-        )
-
-    except Exception as error:
-
-        print(
-            "Flood API unexpected error:",
-            error
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=f"Flood service error: {error}"
-        )
+        except Exception as error:
+            print("Flood API unexpected error:", error)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Flood service error: {error}"
+            )
